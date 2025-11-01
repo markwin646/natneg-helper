@@ -183,8 +183,8 @@ type NatNegCore struct {
 	skipERT                   bool
 }
 
-func (c *NatNegCore) Init(obh IOutboundHandler, deadbeatTimeoutSecs int, unsolictedPortERTDriver string, unsolicteIPERTDriver string, unsolictedIPPortERTDriver string, skipERT bool) {
-	c.timer = time.NewTicker(time.Second)
+func (c *NatNegCore) Init(obh IOutboundHandler, deadbeatTimeoutSecs int, unsolictedPortERTDriver string, unsolicteIPERTDriver string, unsolictedIPPortERTDriver string, skipERT bool, timer *time.Ticker) {
+	c.timer = timer
 	c.Sessions = make(map[int]*NatNegSession)
 	c.outboundHandler = obh
 	c.deadbeatTimeoutSecs = deadbeatTimeoutSecs

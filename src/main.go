@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"os"
+	"os/signal"
 	"time"
 
 	amqp "github.com/rabbitmq/amqp091-go"
@@ -19,6 +20,15 @@ func failOnError(err error, msg string) {
 }
 
 func main() {
+	signalChan := make(chan os.Signal, 1)
+	signal.Notify(signalChan, os.Interrupt)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer func() {
+		signal.Stop(signalChan)
+		cancel()
+	}()
+
 	var core Handlers.NatNegCore
 
 	var outboundHandler Handlers.IOutboundHandler
@@ -35,8 +45,8 @@ func main() {
 	if hasKey {
 		skipERT = true
 	}
-
-	core.Init(outboundHandler, 10, portProbeDriver, ipProbeDriver, ipPortProbeDriver, skipERT)
+	ticker := time.NewTicker(time.Second)
+	core.Init(outboundHandler, 10, portProbeDriver, ipProbeDriver, ipPortProbeDriver, skipERT, ticker)
 
 	//make outbound amqp connection
 	var amqpAddress string = os.Getenv("RABBITMQ_URL")
@@ -48,10 +58,7 @@ func main() {
 	failOnError(err, "Failed to open a channel")
 	defer outboundChannel.Close()
 
-	outbountCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
-	amqpHandler.amqpCtx = outbountCtx
+	amqpHandler.amqpCtx = ctx
 	amqpHandler.amqpChannel = outboundChannel
 
 	//make listener connection, etc
@@ -87,18 +94,31 @@ func main() {
 	failOnError(err, "Failed to register a consumer")
 
 	go func() {
-		for {
-			core.Tick()
+		for d := range msgs {
+			var msg Messages.Message
+			err = json.Unmarshal(d.Body, &msg)
+			if err == nil {
+				Handlers.HandleMessage(core, outboundHandler, msg)
+			} else {
+				log.Printf("Failed to unmarshal msg\n")
+			}
 		}
 	}()
 
-	for d := range msgs {
-		var msg Messages.Message
-		err = json.Unmarshal(d.Body, &msg)
-		if err == nil {
-			Handlers.HandleMessage(core, outboundHandler, msg)
-		} else {
-			log.Printf("Failed to unmarshal msg\n")
+	var isRunning bool = true
+	for {
+		select {
+		case <-signalChan:
+			cancel()
+		case <-ticker.C:
+			core.Tick()
+		case <-ctx.Done():
+			log.Println("Shutdown event", ctx.Err())
+			isRunning = false
+		}
+		if !isRunning {
+			break
 		}
 	}
+
 }

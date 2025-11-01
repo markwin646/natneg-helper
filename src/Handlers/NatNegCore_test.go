@@ -67,7 +67,9 @@ func (c *NNCoreTestOBH) SendConnectMessage(client *NatNegSessionClient, ipAddres
 func setup(timeout int, noERT bool) (NatNegCore, *NNCoreTestOBH) {
 	var obh *NNCoreTestOBH = &NNCoreTestOBH{}
 	var core NatNegCore
-	core.Init(obh, timeout, REMOTE_DRIVER, REMOTE_PORT_DRIVER, REMOTE_IPPORT_DRIVER, noERT)
+	ticker := time.NewTicker(time.Second)
+	core.Init(obh, timeout, REMOTE_DRIVER, REMOTE_PORT_DRIVER, REMOTE_IPPORT_DRIVER, noERT, ticker)
+	obh.core = &core
 	return core, obh
 }
 func TestInit_GotPeers_OpenNATAll(t *testing.T) {
@@ -478,7 +480,7 @@ func TestNatifyReq(t *testing.T) {
 	core, obh := setup(2, false)
 
 	var msg Messages.Message
-	msg.Cookie = 111
+	msg.Cookie = NATIFY_COOKIE
 	msg.Type = "natify"
 	msg.DriverAddress = "10.1.1.1:6666"
 	msg.Address = "127.0.0.1:7777"
@@ -490,5 +492,9 @@ func TestNatifyReq(t *testing.T) {
 
 	var handler NatifyHandler
 	handler.HandleMessage(core, obh, msg)
+
+	if !obh.gotSolicatedERT {
+		t.Errorf("Didn't get ERT message")
+	}
 
 }
